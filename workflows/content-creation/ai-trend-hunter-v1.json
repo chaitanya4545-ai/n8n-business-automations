@@ -1,0 +1,284 @@
+{
+    "name": "AI Trend Hunter - Daily Content Ideas",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "hours",
+                            "hoursInterval": 24
+                        }
+                    ]
+                }
+            },
+            "id": "schedule",
+            "name": "Schedule - Daily 9 AM",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1,
+            "position": [
+                240,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "url": "=https://trends.google.com/trends/trendingsearches/daily/rss?geo=US",
+                "options": {}
+            },
+            "id": "google-trends",
+            "name": "Fetch Google Trends",
+            "type": "n8n-nodes-base.rssFeedRead",
+            "typeVersion": 1,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "authentication": "oAuth2",
+                "url": "https://www.reddit.com/r/trending.json",
+                "options": {}
+            },
+            "id": "reddit-trends",
+            "name": "Fetch Reddit Trending",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                460,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "authentication": "oAuth2",
+                "url": "https://api.twitter.com/2/trends/place/1",
+                "options": {}
+            },
+            "id": "twitter-trends",
+            "name": "Fetch Twitter/X Trends",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4,
+            "position": [
+                460,
+                500
+            ],
+            "credentials": {
+                "twitterOAuth2Api": {
+                    "id": "TWITTER_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const googleTrends = $('Fetch Google Trends').all().map(item => item.json.title || item.json);\nconst redditData = $('Fetch Reddit Trending').item.json.data?.children || [];\nconst twitterData = $('Fetch Twitter/X Trends').item.json[0]?.trends || [];\n\nconst redditTrends = redditData.slice(0, 10).map(post => post.data.title);\nconst twitterTrends = twitterData.slice(0, 10).map(trend => trend.name);\n\nreturn {\n  date: new Date().toISOString().split('T')[0],\n  googleTrends: googleTrends.slice(0, 10),\n  redditTrends: redditTrends,\n  twitterTrends: twitterTrends,\n  allTrends: [...googleTrends.slice(0, 10), ...redditTrends, ...twitterTrends]\n};"
+            },
+            "id": "aggregate-trends",
+            "name": "Aggregate All Trends",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                680,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a content strategist and trend analyst. Analyze these trending topics and create actionable content ideas.\\n\\nFor each trend cluster, provide:\\n1. Why it's trending\\n2. 3 content angles to cover it\\n3. Best platform for each angle\\n4. Estimated virality potential (1-10)\\n5. Suggested posting time\\n\\nGroup related trends together. Focus on evergreen angles that will stay relevant.\\n\\nReturn as JSON: {\\\"trendClusters\\\": [{\\\"theme\\\": \\\"\\\", \\\"trends\\\": [], \\\"why\\\": \\\"\\\", \\\"contentIdeas\\\": [{\\\"angle\\\": \\\"\\\", \\\"platform\\\": \\\"\\\", \\\"virality\\\": 0, \\\"timing\\\": \\\"\\\"}]}], \\\"topPicks\\\": []}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Today's Date: {{ $json.date }}\\n\\nGoogle Trends: {{ $json.googleTrends.join(', ') }}\\n\\nReddit Trending: {{ $json.redditTrends.join(', ') }}\\n\\nTwitter/X Trends: {{ $json.twitterTrends.join(', ') }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.7,
+                    "maxTokens": 2000
+                }
+            },
+            "id": "analyze-trends",
+            "name": "AI Trend Analysis",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                900,
+                400
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const trendsData = $('Aggregate All Trends').item.json;\nconst aiAnalysis = JSON.parse($input.item.json.choices[0].message.content);\n\nconst report = `\n🔥 *DAILY TREND REPORT*\n📅 ${trendsData.date}\n\n━━━━━━━━━━━━━━━━━━━━\n\n🎯 *TOP CONTENT IDEAS*\n\n${aiAnalysis.topPicks.slice(0, 5).map((pick, i) => `\n${i+1}. *${pick.title}*\n   📊 Virality: ${pick.virality}/10\n   📱 Platform: ${pick.platform}\n   ⏰ Best time: ${pick.timing}\n   💡 ${pick.description}\n`).join('\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n📊 *TREND CLUSTERS*\n\n${aiAnalysis.trendClusters.map((cluster, i) => `\n*${i+1}. ${cluster.theme}*\n🔥 Trending: ${cluster.trends.join(', ')}\n📝 Why: ${cluster.why}\n\n💡 Content Ideas:\n${cluster.contentIdeas.map((idea, ii) => `   ${ii+1}. ${idea.angle} (${idea.platform}) - Virality: ${idea.virality}/10`).join('\\n')}\n`).join('\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n🌐 *RAW TRENDS*\n\n*Google:*\n${trendsData.googleTrends.map((t, i) => `${i+1}. ${t}`).join('\\n')}\n\n*Reddit:*\n${trendsData.redditTrends.map((t, i) => `${i+1}. ${t}`).join('\\n')}\n\n*Twitter/X:*\n${trendsData.twitterTrends.map((t, i) => `${i+1}. ${t}`).join('\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n✨ *Ready to create viral content!*\n`;\n\nreturn {\n  ...trendsData,\n  analysis: aiAnalysis,\n  report: report\n};"
+            },
+            "id": "format-report",
+            "name": "Format Report",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1120,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_TELEGRAM_CHAT_ID",
+                "text": "={{ $json.report }}",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "send-telegram",
+            "name": "Send to Telegram",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                400
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_WHATSAPP_NUMBER",
+                "text": "={{ $('Format Report').item.json.report }}",
+                "additionalFields": {}
+            },
+            "id": "send-whatsapp",
+            "name": "Send to WhatsApp",
+            "type": "n8n-nodes-base.whatsApp",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                520
+            ],
+            "credentials": {
+                "whatsAppApi": {
+                    "id": "WHATSAPP_CREDENTIAL"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Schedule - Daily 9 AM": {
+            "main": [
+                [
+                    {
+                        "node": "Fetch Google Trends",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Fetch Reddit Trending",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Fetch Twitter/X Trends",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Fetch Google Trends": {
+            "main": [
+                [
+                    {
+                        "node": "Aggregate All Trends",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Fetch Reddit Trending": {
+            "main": [
+                [
+                    {
+                        "node": "Aggregate All Trends",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Fetch Twitter/X Trends": {
+            "main": [
+                [
+                    {
+                        "node": "Aggregate All Trends",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Aggregate All Trends": {
+            "main": [
+                [
+                    {
+                        "node": "AI Trend Analysis",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "AI Trend Analysis": {
+            "main": [
+                [
+                    {
+                        "node": "Format Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Report": {
+            "main": [
+                [
+                    {
+                        "node": "Send to Telegram",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Send to WhatsApp",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Content"
+        },
+        {
+            "name": "AI"
+        },
+        {
+            "name": "Research"
+        }
+    ]
+}

@@ -1,0 +1,387 @@
+{
+    "name": "Content Repurposer - 1 to 20 Pieces",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "repurpose-content",
+                "responseMode": "responseNode"
+            },
+            "id": "webhook",
+            "name": "Webhook - Content Input",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nreturn {\n  contentId: `CONTENT-${Date.now()}`,\n  sourceType: body.sourceType || 'text',\n  sourceUrl: body.sourceUrl || '',\n  sourceText: body.sourceText || '',\n  topic: body.topic || '',\n  targetPlatforms: body.targetPlatforms || ['twitter', 'linkedin', 'instagram'],\n  timestamp: new Date().toISOString()\n};"
+            },
+            "id": "extract-content",
+            "name": "Extract Content Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a content repurposing expert. Transform the given content into 10 engaging Twitter/X posts. Each should:\\n- Be under 280 characters\\n- Include relevant emojis\\n- Have a hook\\n- Be actionable or thought-provoking\\n- Use varied formats (questions, tips, quotes, stats)\\n\\nReturn as JSON array: [{\\\"tweet\\\": \\\"content\\\", \\\"hook\\\": \\\"type\\\"}]"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Content: {{ $json.sourceText }}\\nTopic: {{ $json.topic }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.8,
+                    "maxTokens": 1500
+                }
+            },
+            "id": "generate-tweets",
+            "name": "Generate 10 Tweets",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                240
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "Create 3 Instagram Reels/TikTok scripts from this content. Each script should:\\n- Have a hook (first 3 seconds)\\n- Main content (30-45 seconds)\\n- Call to action\\n- Include visual suggestions\\n- Be engaging and trendy\\n\\nReturn as JSON: [{\\\"title\\\": \\\"\\\", \\\"hook\\\": \\\"\\\", \\\"script\\\": \\\"\\\", \\\"cta\\\": \\\"\\\", \\\"visuals\\\": []}]"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Content: {{ $('Extract Content Data').item.json.sourceText }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.8,
+                    "maxTokens": 1500
+                }
+            },
+            "id": "generate-reels",
+            "name": "Generate 3 Reels Scripts",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                400
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "Create 1 professional LinkedIn post from this content. Should:\\n- Start with a hook\\n- Tell a story or share insight\\n- Include 3-5 key takeaways\\n- End with engagement question\\n- Be 150-200 words\\n- Professional but conversational tone\\n\\nReturn as JSON: {\\\"post\\\": \\\"\\\", \\\"hashtags\\\": []}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Content: {{ $('Extract Content Data').item.json.sourceText }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.7,
+                    "maxTokens": 800
+                }
+            },
+            "id": "generate-linkedin",
+            "name": "Generate LinkedIn Post",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                560
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "Create 2 carousel post concepts (for Instagram/LinkedIn). Each should have:\\n- Catchy title\\n- 5-7 slides with headlines and key points\\n- Visual style suggestions\\n- Closing slide with CTA\\n\\nReturn as JSON: [{\\\"title\\\": \\\"\\\", \\\"slides\\\": [{\\\"headline\\\": \\\"\\\", \\\"points\\\": []}], \\\"style\\\": \\\"\\\"}]"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Content: {{ $('Extract Content Data').item.json.sourceText }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.8,
+                    "maxTokens": 1200
+                }
+            },
+            "id": "generate-carousels",
+            "name": "Generate 2 Carousels",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                720
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "Generate SEO metadata:\\n- 5 compelling titles (60 chars max)\\n- 3 meta descriptions (155 chars max)\\n- 20 relevant hashtags\\n- 5 keyword phrases\\n\\nReturn as JSON: {\\\"titles\\\": [], \\\"descriptions\\\": [], \\\"hashtags\\\": [], \\\"keywords\\\": []}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Content: {{ $('Extract Content Data').item.json.sourceText }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.6,
+                    "maxTokens": 800
+                }
+            },
+            "id": "generate-seo",
+            "name": "Generate SEO & Hashtags",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                880
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const contentData = $('Extract Content Data').item.json;\nconst tweets = JSON.parse($('Generate 10 Tweets').item.json.choices[0].message.content);\nconst reels = JSON.parse($('Generate 3 Reels Scripts').item.json.choices[0].message.content);\nconst linkedin = JSON.parse($('Generate LinkedIn Post').item.json.choices[0].message.content);\nconst carousels = JSON.parse($('Generate 2 Carousels').item.json.choices[0].message.content);\nconst seo = JSON.parse($('Generate SEO & Hashtags').item.json.choices[0].message.content);\n\nconst fullReport = `\n# CONTENT REPURPOSING REPORT\n**Content ID:** ${contentData.contentId}  \n**Generated:** ${new Date().toLocaleString()}  \n**Source Topic:** ${contentData.topic}\n\n---\n\n## 📱 TWITTER/X POSTS (10)\n\n${tweets.map((t, i) => `### Tweet ${i+1} - ${t.hook}\\n${t.tweet}\\n`).join('\\n')}\n\n---\n\n## 🎥 REELS/TIKTOK SCRIPTS (3)\n\n${reels.map((r, i) => `\n### Reel ${i+1}: ${r.title}\n**Hook:** ${r.hook}  \n**Script:** ${r.script}  \n**CTA:** ${r.cta}  \n**Visuals:** ${r.visuals.join(', ')}\n`).join('\\n')}\n\n---\n\n## 💼 LINKEDIN POST\n\n${linkedin.post}\n\n**Hashtags:** ${linkedin.hashtags.join(' ')}\n\n---\n\n## 🎨 CAROUSEL CONCEPTS (2)\n\n${carousels.map((c, i) => `\n### Carousel ${i+1}: ${c.title}\n**Style:** ${c.style}\n\n${c.slides.map((s, si) => `**Slide ${si+1}:** ${s.headline}\\n${s.points.map(p => `- ${p}`).join('\\n')}`).join('\\n\\n')}\n`).join('\\n')}\n\n---\n\n## 🔍 SEO & METADATA\n\n### Title Options\n${seo.titles.map((t, i) => `${i+1}. ${t}`).join('\\n')}\n\n### Meta Descriptions\n${seo.descriptions.map((d, i) => `${i+1}. ${d}`).join('\\n')}\n\n### Hashtags\n${seo.hashtags.join(' ')}\n\n### Keywords\n${seo.keywords.join(', ')}\n\n---\n\n**Total Pieces Generated:** 20+  \n**Ready to publish across all platforms!** 🚀\n`;\n\nreturn {\n  ...contentData,\n  report: fullReport,\n  tweets: tweets,\n  reels: reels,\n  linkedin: linkedin,\n  carousels: carousels,\n  seo: seo,\n  fileName: `Content_Repurposed_${contentData.contentId}.md`\n};"
+            },
+            "id": "compile-report",
+            "name": "Compile Full Report",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                900,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_TELEGRAM_CHAT_ID",
+                "text": "=🎉 *Content Repurposed Successfully!*\\n\\n📊 Generated *20+ pieces* from your content:\\n\\n✅ 10 Twitter/X posts\\n✅ 3 Reels/TikTok scripts\\n✅ 1 LinkedIn post\\n✅ 2 Carousel concepts\\n✅ SEO metadata & hashtags\\n\\n📄 Full report saved!\\n🆔 Content ID: {{ $json.contentId }}",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "notify-telegram",
+            "name": "Notify via Telegram",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                300
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ { success: true, contentId: $json.contentId, totalPieces: 20, message: 'Content repurposed successfully! Check your Telegram for the full report.' } }}"
+            },
+            "id": "respond",
+            "name": "Respond to Webhook",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook - Content Input": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Content Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Content Data": {
+            "main": [
+                [
+                    {
+                        "node": "Generate 10 Tweets",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate 3 Reels Scripts",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate LinkedIn Post",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate 2 Carousels",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate SEO & Hashtags",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate 10 Tweets": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Full Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate 3 Reels Scripts": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Full Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate LinkedIn Post": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Full Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate 2 Carousels": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Full Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate SEO & Hashtags": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Full Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Compile Full Report": {
+            "main": [
+                [
+                    {
+                        "node": "Notify via Telegram",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Notify via Telegram": {
+            "main": [
+                [
+                    {
+                        "node": "Respond to Webhook",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Content"
+        },
+        {
+            "name": "AI"
+        },
+        {
+            "name": "Marketing"
+        }
+    ]
+}

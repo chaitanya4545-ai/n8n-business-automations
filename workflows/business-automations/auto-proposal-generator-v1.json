@@ -1,0 +1,236 @@
+{
+    "name": "Auto Proposal Generator",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "generate-proposal",
+                "responseMode": "responseNode"
+            },
+            "id": "webhook",
+            "name": "Webhook - Proposal Request",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nreturn {\n  proposalId: `PROP-${Date.now()}`,\n  clientName: body.clientName,\n  clientEmail: body.clientEmail,\n  projectType: body.projectType,\n  requirements: body.requirements,\n  budget: body.budget || 'To be discussed',\n  timeline: body.timeline || 'Flexible',\n  additionalNotes: body.additionalNotes || '',\n  timestamp: new Date().toISOString()\n};"
+            },
+            "id": "extract-data",
+            "name": "Extract Request Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are an expert proposal writer. Create a professional, compelling proposal in markdown format with these sections:\\n\\n1. Executive Summary\\n2. Understanding Your Needs\\n3. Proposed Solution\\n4. Deliverables & Timeline\\n5. Investment & Payment Terms\\n6. Why Choose Us\\n7. Next Steps\\n\\nMake it personalized, professional, and persuasive. Use the client's name and reference their specific requirements."
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Client: {{ $json.clientName }}\\nProject Type: {{ $json.projectType }}\\nRequirements: {{ $json.requirements }}\\nBudget: {{ $json.budget }}\\nTimeline: {{ $json.timeline }}\\nAdditional Notes: {{ $json.additionalNotes }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.7,
+                    "maxTokens": 2000
+                }
+            },
+            "id": "generate-proposal",
+            "name": "Generate Proposal Content",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const proposalData = $('Extract Request Data').item.json;\nconst aiContent = $input.item.json.choices[0].message.content;\n\n// Create formatted proposal with header\nconst proposalMarkdown = `\n# PROPOSAL\n## ${proposalData.projectType}\n\n**Prepared for:** ${proposalData.clientName}  \n**Date:** ${new Date().toLocaleDateString()}  \n**Proposal ID:** ${proposalData.proposalId}  \n**Valid Until:** ${new Date(Date.now() + 30*24*60*60*1000).toLocaleDateString()}\n\n---\n\n${aiContent}\n\n---\n\n**Contact Information:**  \nYour Company Name  \nEmail: proposals@yourcompany.com  \nPhone: +1 (555) 123-4567  \n\n*This proposal is confidential and intended solely for ${proposalData.clientName}.*\n`;\n\nreturn {\n  ...proposalData,\n  proposalContent: proposalMarkdown,\n  fileName: `Proposal_${proposalData.clientName.replace(/\\s+/g, '_')}_${proposalData.proposalId}.md`\n};"
+            },
+            "id": "format-proposal",
+            "name": "Format Proposal",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                900,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "create",
+                "folderId": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+                "name": "={{ $json.fileName }}",
+                "options": {
+                    "mimeType": "text/markdown"
+                }
+            },
+            "id": "save-to-drive",
+            "name": "Save to Google Drive",
+            "type": "n8n-nodes-base.googleDrive",
+            "typeVersion": 3,
+            "position": [
+                1120,
+                300
+            ],
+            "credentials": {
+                "googleDriveOAuth2Api": {
+                    "id": "GOOGLE_DRIVE_CREDENTIAL"
+                }
+            },
+            "parameters": {
+                "resource": "file",
+                "operation": "upload",
+                "name": "={{ $json.fileName }}",
+                "folderId": {
+                    "__rl": true,
+                    "mode": "id",
+                    "value": "YOUR_FOLDER_ID"
+                },
+                "options": {
+                    "mimeType": "text/plain"
+                },
+                "binaryData": false,
+                "fileContent": "={{ $json.proposalContent }}"
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "proposals@yourcompany.com",
+                "toEmail": "={{ $('Extract Request Data').item.json.clientEmail }}",
+                "subject": "=Your Proposal - {{ $('Extract Request Data').item.json.projectType }}",
+                "emailFormat": "html",
+                "text": "=Dear {{ $('Extract Request Data').item.json.clientName }},\\n\\nThank you for your interest! Please find attached your customized proposal for {{ $('Extract Request Data').item.json.projectType }}.\\n\\nWe've carefully reviewed your requirements and created a tailored solution that addresses your specific needs.\\n\\n**Proposal Highlights:**\\n- Customized approach based on your requirements\\n- Clear deliverables and timeline\\n- Transparent pricing\\n- Proven track record\\n\\nPlease review the attached proposal and feel free to reach out with any questions. We're excited about the opportunity to work together!\\n\\nBest regards,\\nYour Sales Team\\n\\n---\\n\\nProposal ID: {{ $('Extract Request Data').item.json.proposalId }}\\nValid Until: {{ new Date(Date.now() + 30*24*60*60*1000).toLocaleDateString() }}",
+                "options": {
+                    "attachments": "={{ $json.fileName }}"
+                }
+            },
+            "id": "send-email",
+            "name": "Email Proposal",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                1340,
+                300
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "SMTP_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ { success: true, proposalId: $('Extract Request Data').item.json.proposalId, message: 'Proposal generated and sent to ' + $('Extract Request Data').item.json.clientEmail } }}"
+            },
+            "id": "respond",
+            "name": "Respond to Webhook",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1560,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook - Proposal Request": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Request Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Request Data": {
+            "main": [
+                [
+                    {
+                        "node": "Generate Proposal Content",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Proposal Content": {
+            "main": [
+                [
+                    {
+                        "node": "Format Proposal",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Proposal": {
+            "main": [
+                [
+                    {
+                        "node": "Save to Google Drive",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Save to Google Drive": {
+            "main": [
+                [
+                    {
+                        "node": "Email Proposal",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Email Proposal": {
+            "main": [
+                [
+                    {
+                        "node": "Respond to Webhook",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Business"
+        },
+        {
+            "name": "Sales"
+        }
+    ]
+}

@@ -1,0 +1,350 @@
+{
+    "name": "Customer Support Auto-Agent",
+    "nodes": [
+        {
+            "parameters": {
+                "pollTimes": {
+                    "item": [
+                        {
+                            "mode": "everyMinute"
+                        }
+                    ]
+                },
+                "options": {
+                    "mailbox": "INBOX",
+                    "markSeen": false
+                }
+            },
+            "id": "email-trigger",
+            "name": "Email Trigger - Support Inbox",
+            "type": "n8n-nodes-base.emailReadImap",
+            "typeVersion": 2,
+            "position": [
+                240,
+                400
+            ],
+            "credentials": {
+                "imap": {
+                    "id": "IMAP_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const email = $input.item.json;\n\nreturn {\n  ticketId: `TICKET-${Date.now()}`,\n  from: email.from.value[0].address,\n  fromName: email.from.value[0].name || email.from.value[0].address,\n  subject: email.subject,\n  body: email.text || email.html,\n  timestamp: new Date().toISOString(),\n  messageId: email.messageId\n};"
+            },
+            "id": "extract-email",
+            "name": "Extract Email Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a customer support classifier. Analyze this support email and provide:\\n\\n1. Category (Technical, Billing, General, Feature Request, Complaint)\\n2. Urgency (Low, Medium, High, Critical)\\n3. Sentiment (Positive, Neutral, Negative, Angry)\\n4. Complexity (Simple, Moderate, Complex)\\n5. Key issues (array)\\n6. Suggested response confidence (0-100)\\n\\nReturn as JSON: {\\\"category\\\": \\\"\\\", \\\"urgency\\\": \\\"\\\", \\\"sentiment\\\": \\\"\\\", \\\"complexity\\\": \\\"\\\", \\\"keyIssues\\\": [], \\\"confidence\\\": 0, \\\"requiresHuman\\\": false}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=From: {{ $json.fromName }} ({{ $json.from }})\\nSubject: {{ $json.subject }}\\n\\nMessage:\\n{{ $json.body }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.3,
+                    "maxTokens": 500
+                }
+            },
+            "id": "classify-ticket",
+            "name": "AI Ticket Classification",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                400
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const ticketData = $('Extract Email Data').item.json;\nconst classification = JSON.parse($input.item.json.choices[0].message.content);\n\nreturn {\n  ...ticketData,\n  classification: classification,\n  autoRespond: classification.confidence >= 60 && !classification.requiresHuman\n};"
+            },
+            "id": "parse-classification",
+            "name": "Parse Classification",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                900,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $json.autoRespond }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "check-confidence",
+            "name": "Can Auto-Respond?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a professional customer support agent. Write a helpful, empathetic response to this customer email. Be:\\n- Professional but warm\\n- Address their specific concerns\\n- Provide clear solutions or next steps\\n- Apologize if appropriate\\n- Keep it concise (under 200 words)\\n\\nCategory: {{ $('Parse Classification').item.json.classification.category }}\\nUrgency: {{ $('Parse Classification').item.json.classification.urgency }}\\nSentiment: {{ $('Parse Classification').item.json.classification.sentiment }}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Customer: {{ $('Parse Classification').item.json.fromName }}\\nSubject: {{ $('Parse Classification').item.json.subject }}\\n\\nMessage:\\n{{ $('Parse Classification').item.json.body }}\\n\\nKey Issues: {{ $('Parse Classification').item.json.classification.keyIssues.join(', ') }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.7,
+                    "maxTokens": 600
+                }
+            },
+            "id": "generate-response",
+            "name": "Generate Auto-Response",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                300
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "support@yourcompany.com",
+                "toEmail": "={{ $('Parse Classification').item.json.from }}",
+                "subject": "=Re: {{ $('Parse Classification').item.json.subject }}",
+                "emailFormat": "html",
+                "text": "=Dear {{ $('Parse Classification').item.json.fromName }},\\n\\n{{ $json.choices[0].message.content }}\\n\\nBest regards,\\nCustomer Support Team\\n\\n---\\nTicket ID: {{ $('Parse Classification').item.json.ticketId }}\\nThis is an automated response. A team member will follow up if needed.",
+                "options": {}
+            },
+            "id": "send-auto-response",
+            "name": "Send Auto-Response",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                1560,
+                300
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "SMTP_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_SUPPORT_TEAM_CHAT_ID",
+                "text": "=⚠️ *Manual Review Required*\\n\\n🎫 Ticket: {{ $('Parse Classification').item.json.ticketId }}\\n👤 From: {{ $('Parse Classification').item.json.fromName }}\\n📧 Email: {{ $('Parse Classification').item.json.from }}\\n📋 Subject: {{ $('Parse Classification').item.json.subject }}\\n\\n🏷️ Category: {{ $('Parse Classification').item.json.classification.category }}\\n🚨 Urgency: {{ $('Parse Classification').item.json.classification.urgency }}\\n😊 Sentiment: {{ $('Parse Classification').item.json.classification.sentiment }}\\n🔧 Complexity: {{ $('Parse Classification').item.json.classification.complexity }}\\n\\n❓ Issues: {{ $('Parse Classification').item.json.classification.keyIssues.join(', ') }}\\n\\n💬 Message preview:\\n{{ $('Parse Classification').item.json.body.substring(0, 200) }}...",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "notify-human",
+            "name": "Notify Support Team",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                500
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "operation": "appendOrUpdate",
+                "documentId": "YOUR_GOOGLE_SHEET_ID",
+                "sheetName": "Support Tickets",
+                "columns": {
+                    "mappings": [
+                        {
+                            "column": "Ticket ID",
+                            "value": "={{ $('Parse Classification').item.json.ticketId }}"
+                        },
+                        {
+                            "column": "Timestamp",
+                            "value": "={{ $('Parse Classification').item.json.timestamp }}"
+                        },
+                        {
+                            "column": "From",
+                            "value": "={{ $('Parse Classification').item.json.from }}"
+                        },
+                        {
+                            "column": "Name",
+                            "value": "={{ $('Parse Classification').item.json.fromName }}"
+                        },
+                        {
+                            "column": "Subject",
+                            "value": "={{ $('Parse Classification').item.json.subject }}"
+                        },
+                        {
+                            "column": "Category",
+                            "value": "={{ $('Parse Classification').item.json.classification.category }}"
+                        },
+                        {
+                            "column": "Urgency",
+                            "value": "={{ $('Parse Classification').item.json.classification.urgency }}"
+                        },
+                        {
+                            "column": "Sentiment",
+                            "value": "={{ $('Parse Classification').item.json.classification.sentiment }}"
+                        },
+                        {
+                            "column": "Auto-Responded",
+                            "value": "={{ $('Parse Classification').item.json.autoRespond }}"
+                        },
+                        {
+                            "column": "Status",
+                            "value": "={{ $('Parse Classification').item.json.autoRespond ? 'Auto-Resolved' : 'Pending' }}"
+                        }
+                    ]
+                }
+            },
+            "id": "log-ticket",
+            "name": "Log to CRM",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                1340,
+                650
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CREDENTIAL"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Email Trigger - Support Inbox": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Email Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Email Data": {
+            "main": [
+                [
+                    {
+                        "node": "AI Ticket Classification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "AI Ticket Classification": {
+            "main": [
+                [
+                    {
+                        "node": "Parse Classification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Parse Classification": {
+            "main": [
+                [
+                    {
+                        "node": "Can Auto-Respond?",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Log to CRM",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Can Auto-Respond?": {
+            "main": [
+                [
+                    {
+                        "node": "Generate Auto-Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Notify Support Team",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Auto-Response": {
+            "main": [
+                [
+                    {
+                        "node": "Send Auto-Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Business"
+        },
+        {
+            "name": "Support"
+        },
+        {
+            "name": "AI"
+        }
+    ]
+}

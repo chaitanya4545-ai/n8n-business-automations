@@ -1,0 +1,347 @@
+{
+    "name": "Employee Task Manager with AI Summary",
+    "nodes": [
+        {
+            "parameters": {
+                "updates": [
+                    "message"
+                ],
+                "additionalFields": {}
+            },
+            "id": "telegram-trigger",
+            "name": "Telegram - Task Updates",
+            "type": "n8n-nodes-base.telegramTrigger",
+            "typeVersion": 1,
+            "position": [
+                240,
+                400
+            ],
+            "webhookId": "employee-tasks",
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const message = $input.item.json.message;\n\n// Extract employee info\nconst employeeName = message.from.first_name + ' ' + (message.from.last_name || '');\nconst employeeId = message.from.id;\nconst taskText = message.text;\n\n// Parse task format: \"Task: [description] | Status: [status] | Priority: [priority]\"\nlet taskDescription = taskText;\nlet status = 'In Progress';\nlet priority = 'Medium';\n\nif (taskText.includes('|')) {\n  const parts = taskText.split('|');\n  taskDescription = parts[0].replace('Task:', '').trim();\n  \n  parts.forEach(part => {\n    if (part.toLowerCase().includes('status:')) {\n      status = part.split(':')[1].trim();\n    }\n    if (part.toLowerCase().includes('priority:')) {\n      priority = part.split(':')[1].trim();\n    }\n  });\n}\n\nreturn {\n  taskId: `TASK-${Date.now()}`,\n  employeeName: employeeName,\n  employeeId: employeeId,\n  taskDescription: taskDescription,\n  status: status,\n  priority: priority,\n  timestamp: new Date().toISOString(),\n  date: new Date().toISOString().split('T')[0]\n};"
+            },
+            "id": "parse-task",
+            "name": "Parse Task Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "appendOrUpdate",
+                "documentId": "YOUR_GOOGLE_SHEET_ID",
+                "sheetName": "Tasks",
+                "columns": {
+                    "mappings": [
+                        {
+                            "column": "Task ID",
+                            "value": "={{ $json.taskId }}"
+                        },
+                        {
+                            "column": "Date",
+                            "value": "={{ $json.date }}"
+                        },
+                        {
+                            "column": "Timestamp",
+                            "value": "={{ $json.timestamp }}"
+                        },
+                        {
+                            "column": "Employee Name",
+                            "value": "={{ $json.employeeName }}"
+                        },
+                        {
+                            "column": "Employee ID",
+                            "value": "={{ $json.employeeId }}"
+                        },
+                        {
+                            "column": "Task Description",
+                            "value": "={{ $json.taskDescription }}"
+                        },
+                        {
+                            "column": "Status",
+                            "value": "={{ $json.status }}"
+                        },
+                        {
+                            "column": "Priority",
+                            "value": "={{ $json.priority }}"
+                        }
+                    ]
+                }
+            },
+            "id": "log-task",
+            "name": "Log to Google Sheets",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                680,
+                400
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "chatId": "={{ $('Parse Task Data').item.json.employeeId }}",
+                "text": "=✅ Task logged successfully!\\n\\n📋 *Task ID:* {{ $('Parse Task Data').item.json.taskId }}\\n📝 *Description:* {{ $('Parse Task Data').item.json.taskDescription }}\\n🎯 *Priority:* {{ $('Parse Task Data').item.json.priority }}\\n📊 *Status:* {{ $('Parse Task Data').item.json.status }}",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "confirm-task",
+            "name": "Confirm to Employee",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                900,
+                400
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "cronExpression",
+                            "expression": "0 18 * * *"
+                        }
+                    ]
+                }
+            },
+            "id": "daily-schedule",
+            "name": "Schedule - Daily 6 PM",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1,
+            "position": [
+                240,
+                600
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "read",
+                "documentId": "YOUR_GOOGLE_SHEET_ID",
+                "sheetName": "Tasks",
+                "options": {
+                    "range": "A:H"
+                }
+            },
+            "id": "fetch-today-tasks",
+            "name": "Fetch Today's Tasks",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                460,
+                600
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const today = new Date().toISOString().split('T')[0];\nconst allTasks = $input.all();\n\n// Filter today's tasks\nconst todayTasks = allTasks.filter(item => {\n  const taskDate = item.json.Date || item.json.date;\n  return taskDate === today;\n});\n\n// Group by employee\nconst employeeGroups = {};\ntodayTasks.forEach(task => {\n  const empName = task.json['Employee Name'] || task.json.employeeName;\n  if (!employeeGroups[empName]) {\n    employeeGroups[empName] = [];\n  }\n  employeeGroups[empName].push(task.json);\n});\n\nreturn {\n  date: today,\n  totalTasks: todayTasks.length,\n  employeeGroups: employeeGroups,\n  tasks: todayTasks.map(t => t.json)\n};"
+            },
+            "id": "group-tasks",
+            "name": "Group Tasks by Employee",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                680,
+                600
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a productivity analyst. Create a daily summary report with:\\n1. Overall productivity score (1-10)\\n2. Key accomplishments\\n3. Employee performance highlights\\n4. Bottlenecks or concerns\\n5. Recommendations for tomorrow\\n\\nBe constructive and data-driven. Return as JSON: {\\\"score\\\": 0, \\\"summary\\\": \\\"\\\", \\\"highlights\\\": [], \\\"concerns\\\": [], \\\"recommendations\\\": []}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Date: {{ $json.date }}\\nTotal Tasks: {{ $json.totalTasks }}\\n\\nEmployee Task Breakdown:\\n{{ Object.entries($json.employeeGroups).map(([name, tasks]) => `${name}: ${tasks.length} tasks\\n${tasks.map(t => `- ${t['Task Description']} (${t.Status}, ${t.Priority})`).join('\\n')}`).join('\\n\\n') }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.6,
+                    "maxTokens": 1000
+                }
+            },
+            "id": "ai-summary",
+            "name": "Generate AI Summary",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                900,
+                600
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const tasksData = $('Group Tasks by Employee').item.json;\nconst aiAnalysis = JSON.parse($input.item.json.choices[0].message.content);\n\nconst report = `\n📊 *DAILY PRODUCTIVITY REPORT*\n📅 ${tasksData.date}\n\n━━━━━━━━━━━━━━━━━━━━\n\n🎯 *PRODUCTIVITY SCORE: ${aiAnalysis.score}/10*\n\n📝 *SUMMARY*\n${aiAnalysis.summary}\n\n━━━━━━━━━━━━━━━━━━━━\n\n✨ *HIGHLIGHTS*\n${aiAnalysis.highlights.map((h, i) => `${i+1}. ${h}`).join('\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n⚠️ *CONCERNS*\n${aiAnalysis.concerns.length > 0 ? aiAnalysis.concerns.map((c, i) => `${i+1}. ${c}`).join('\\n') : 'None identified'}\n\n━━━━━━━━━━━━━━━━━━━━\n\n💡 *RECOMMENDATIONS*\n${aiAnalysis.recommendations.map((r, i) => `${i+1}. ${r}`).join('\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n👥 *EMPLOYEE BREAKDOWN*\n\n${Object.entries(tasksData.employeeGroups).map(([name, tasks]) => `\n*${name}* (${tasks.length} tasks)\n${tasks.map(t => `  • ${t['Task Description']} - ${t.Status}`).join('\\n')}\n`).join('\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n📈 Total Tasks Today: ${tasksData.totalTasks}\n`;\n\nreturn {\n  ...tasksData,\n  analysis: aiAnalysis,\n  report: report\n};"
+            },
+            "id": "format-daily-report",
+            "name": "Format Daily Report",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1120,
+                600
+            ]
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_MANAGER_TELEGRAM_ID",
+                "text": "={{ $json.report }}",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "send-daily-report",
+            "name": "Send to Manager",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                600
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Telegram - Task Updates": {
+            "main": [
+                [
+                    {
+                        "node": "Parse Task Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Parse Task Data": {
+            "main": [
+                [
+                    {
+                        "node": "Log to Google Sheets",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Log to Google Sheets": {
+            "main": [
+                [
+                    {
+                        "node": "Confirm to Employee",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Schedule - Daily 6 PM": {
+            "main": [
+                [
+                    {
+                        "node": "Fetch Today's Tasks",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Fetch Today's Tasks": {
+            "main": [
+                [
+                    {
+                        "node": "Group Tasks by Employee",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Group Tasks by Employee": {
+            "main": [
+                [
+                    {
+                        "node": "Generate AI Summary",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate AI Summary": {
+            "main": [
+                [
+                    {
+                        "node": "Format Daily Report",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Daily Report": {
+            "main": [
+                [
+                    {
+                        "node": "Send to Manager",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Business"
+        },
+        {
+            "name": "HR"
+        },
+        {
+            "name": "AI"
+        }
+    ]
+}

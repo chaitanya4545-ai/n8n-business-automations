@@ -1,0 +1,459 @@
+{
+    "name": "Lead Qualification & AI Reply Engine",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "lead-intake",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "id": "webhook-trigger",
+            "name": "Webhook - Lead Intake",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "lead-intake-webhook"
+        },
+        {
+            "parameters": {
+                "jsCode": "// Extract and validate lead data\nconst body = $input.item.json.body || $input.item.json;\n\n// Validate required fields\nif (!body.name || !body.email || !body.message) {\n  throw new Error('Missing required fields: name, email, message');\n}\n\nreturn {\n  leadId: `LEAD-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,\n  name: body.name,\n  email: body.email,\n  phone: body.phone || '',\n  company: body.company || '',\n  message: body.message,\n  source: body.source || 'webform',\n  timestamp: new Date().toISOString(),\n  rawData: body\n};"
+            },
+            "id": "validate-extract",
+            "name": "Validate & Extract Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "resource": "chat",
+                "operation": "create",
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a lead qualification expert. Analyze the lead information and classify them as HOT, WARM, or COLD based on:\n- Intent clarity and urgency\n- Budget indicators\n- Decision-making authority\n- Timeline mentions\n- Specific requirements\n\nRespond in JSON format:\n{\n  \"classification\": \"HOT|WARM|COLD\",\n  \"score\": 1-100,\n  \"reasoning\": \"brief explanation\",\n  \"urgency\": \"immediate|short-term|long-term\",\n  \"keyPoints\": [\"point1\", \"point2\"],\n  \"recommendedAction\": \"specific next step\"\n}"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Lead Information:\\nName: {{ $json.name }}\\nCompany: {{ $json.company }}\\nMessage: {{ $json.message }}\\nSource: {{ $json.source }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.3,
+                    "maxTokens": 500
+                }
+            },
+            "id": "ai-qualification",
+            "name": "AI Lead Qualification",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL",
+                    "name": "OpenAI API"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Parse AI response and structure data\nconst leadData = $('Validate & Extract Data').item.json;\nconst aiResponse = $input.item.json.choices?.[0]?.message?.content || $input.item.json.text;\n\nlet qualification;\ntry {\n  // Extract JSON from response\n  const jsonMatch = aiResponse.match(/\\{[\\s\\S]*\\}/);\n  qualification = JSON.parse(jsonMatch[0]);\n} catch (e) {\n  // Fallback if parsing fails\n  qualification = {\n    classification: 'WARM',\n    score: 50,\n    reasoning: 'Auto-classified due to parsing error',\n    urgency: 'short-term',\n    keyPoints: ['Requires manual review'],\n    recommendedAction: 'Manual follow-up required'\n  };\n}\n\nreturn {\n  ...leadData,\n  qualification: qualification,\n  priority: qualification.classification === 'HOT' ? 1 : qualification.classification === 'WARM' ? 2 : 3\n};"
+            },
+            "id": "parse-qualification",
+            "name": "Parse Qualification",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                900,
+                300
+            ]
+        },
+        {
+            "parameters": {},
+            "id": "route-by-priority",
+            "name": "Route by Priority",
+            "type": "n8n-nodes-base.switch",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                300
+            ],
+            "parameters": {
+                "rules": {
+                    "rules": [
+                        {
+                            "conditions": {
+                                "conditions": [
+                                    {
+                                        "value1": "={{ $json.qualification.classification }}",
+                                        "operation": "equals",
+                                        "value2": "HOT"
+                                    }
+                                ]
+                            },
+                            "renameOutput": true,
+                            "outputKey": "HOT Lead"
+                        },
+                        {
+                            "conditions": {
+                                "conditions": [
+                                    {
+                                        "value1": "={{ $json.qualification.classification }}",
+                                        "operation": "equals",
+                                        "value2": "WARM"
+                                    }
+                                ]
+                            },
+                            "renameOutput": true,
+                            "outputKey": "WARM Lead"
+                        }
+                    ]
+                },
+                "fallbackOutput": "extra",
+                "options": {}
+            }
+        },
+        {
+            "parameters": {
+                "resource": "chat",
+                "operation": "create",
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a professional sales representative. Write a personalized, engaging email response to this {{ $json.qualification.classification }} lead. Be:\n- Professional but warm\n- Address their specific needs\n- Provide immediate value\n- Include clear next steps\n- Keep it concise (under 200 words)\n\nFor HOT leads: Show urgency, offer immediate call\nFor WARM leads: Provide resources, schedule follow-up\nFor COLD leads: Nurture with educational content"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Lead: {{ $json.name }}\\nCompany: {{ $json.company }}\\nMessage: {{ $json.message }}\\nClassification: {{ $json.qualification.classification }}\\nKey Points: {{ $json.qualification.keyPoints.join(', ') }}\\nRecommended Action: {{ $json.qualification.recommendedAction }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.7,
+                    "maxTokens": 400
+                }
+            },
+            "id": "generate-response",
+            "name": "Generate Personalized Response",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                300
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL",
+                    "name": "OpenAI API"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "fromEmail": "sales@yourcompany.com",
+                "toEmail": "={{ $('Parse Qualification').item.json.email }}",
+                "subject": "=Re: Your inquiry - {{ $('Parse Qualification').item.json.company || 'Quick Response' }}",
+                "emailFormat": "html",
+                "text": "={{ $json.choices[0].message.content }}",
+                "options": {
+                    "ccEmail": "",
+                    "bccEmail": ""
+                }
+            },
+            "id": "send-email",
+            "name": "Send Email Response",
+            "type": "n8n-nodes-base.emailSend",
+            "typeVersion": 2,
+            "position": [
+                1560,
+                300
+            ],
+            "credentials": {
+                "smtp": {
+                    "id": "SMTP_CREDENTIAL",
+                    "name": "SMTP Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "operation": "appendOrUpdate",
+                "documentId": "YOUR_GOOGLE_SHEET_ID",
+                "sheetName": "Leads",
+                "columns": {
+                    "mappings": [
+                        {
+                            "column": "Lead ID",
+                            "value": "={{ $('Parse Qualification').item.json.leadId }}"
+                        },
+                        {
+                            "column": "Timestamp",
+                            "value": "={{ $('Parse Qualification').item.json.timestamp }}"
+                        },
+                        {
+                            "column": "Name",
+                            "value": "={{ $('Parse Qualification').item.json.name }}"
+                        },
+                        {
+                            "column": "Email",
+                            "value": "={{ $('Parse Qualification').item.json.email }}"
+                        },
+                        {
+                            "column": "Phone",
+                            "value": "={{ $('Parse Qualification').item.json.phone }}"
+                        },
+                        {
+                            "column": "Company",
+                            "value": "={{ $('Parse Qualification').item.json.company }}"
+                        },
+                        {
+                            "column": "Source",
+                            "value": "={{ $('Parse Qualification').item.json.source }}"
+                        },
+                        {
+                            "column": "Classification",
+                            "value": "={{ $('Parse Qualification').item.json.qualification.classification }}"
+                        },
+                        {
+                            "column": "Score",
+                            "value": "={{ $('Parse Qualification').item.json.qualification.score }}"
+                        },
+                        {
+                            "column": "Urgency",
+                            "value": "={{ $('Parse Qualification').item.json.qualification.urgency }}"
+                        },
+                        {
+                            "column": "Message",
+                            "value": "={{ $('Parse Qualification').item.json.message }}"
+                        },
+                        {
+                            "column": "Status",
+                            "value": "New"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "add-to-crm",
+            "name": "Add to CRM (Google Sheets)",
+            "type": "n8n-nodes-base.googleSheets",
+            "typeVersion": 4,
+            "position": [
+                1560,
+                480
+            ],
+            "credentials": {
+                "googleSheetsOAuth2Api": {
+                    "id": "GOOGLE_SHEETS_CREDENTIAL",
+                    "name": "Google Sheets"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_TELEGRAM_CHAT_ID",
+                "text": "=🔥 *{{ $('Parse Qualification').item.json.qualification.classification }} LEAD ALERT*\\n\\n👤 *Name:* {{ $('Parse Qualification').item.json.name }}\\n🏢 *Company:* {{ $('Parse Qualification').item.json.company }}\\n📧 *Email:* {{ $('Parse Qualification').item.json.email }}\\n📱 *Phone:* {{ $('Parse Qualification').item.json.phone }}\\n\\n📊 *Score:* {{ $('Parse Qualification').item.json.qualification.score }}/100\\n⏰ *Urgency:* {{ $('Parse Qualification').item.json.qualification.urgency }}\\n\\n💬 *Message:*\\n{{ $('Parse Qualification').item.json.message }}\\n\\n🎯 *Recommended Action:*\\n{{ $('Parse Qualification').item.json.qualification.recommendedAction }}\\n\\n✅ Auto-response sent!",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "notify-hot-lead",
+            "name": "Notify Sales (HOT)",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                140
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL",
+                    "name": "Telegram"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_TELEGRAM_CHAT_ID",
+                "text": "=💼 *WARM Lead Received*\\n\\n👤 {{ $('Parse Qualification').item.json.name }}\\n🏢 {{ $('Parse Qualification').item.json.company }}\\n📧 {{ $('Parse Qualification').item.json.email }}\\n\\n📊 Score: {{ $('Parse Qualification').item.json.qualification.score }}/100\\n\\nAuto-response sent. Follow up within 24h.",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "notify-warm-lead",
+            "name": "Notify Sales (WARM)",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                460
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL",
+                    "name": "Telegram"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ { \"success\": true, \"leadId\": $('Parse Qualification').item.json.leadId, \"message\": \"Thank you! We'll be in touch shortly.\" } }}"
+            },
+            "id": "respond-webhook",
+            "name": "Respond to Webhook",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1780,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook - Lead Intake": {
+            "main": [
+                [
+                    {
+                        "node": "Validate & Extract Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Validate & Extract Data": {
+            "main": [
+                [
+                    {
+                        "node": "AI Lead Qualification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "AI Lead Qualification": {
+            "main": [
+                [
+                    {
+                        "node": "Parse Qualification",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Parse Qualification": {
+            "main": [
+                [
+                    {
+                        "node": "Route by Priority",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Add to CRM (Google Sheets)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Route by Priority": {
+            "main": [
+                [
+                    {
+                        "node": "Notify Sales (HOT)",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate Personalized Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Notify Sales (WARM)",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate Personalized Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Generate Personalized Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Personalized Response": {
+            "main": [
+                [
+                    {
+                        "node": "Send Email Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Send Email Response": {
+            "main": [
+                [
+                    {
+                        "node": "Respond to Webhook",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1",
+        "saveManualExecutions": true,
+        "callerPolicy": "workflowsFromSameOwner"
+    },
+    "staticData": null,
+    "tags": [
+        {
+            "name": "Business",
+            "id": "business-tag"
+        },
+        {
+            "name": "Sales",
+            "id": "sales-tag"
+        },
+        {
+            "name": "AI",
+            "id": "ai-tag"
+        }
+    ],
+    "triggerCount": 1,
+    "updatedAt": "2025-11-26T09:43:33.000Z",
+    "versionId": "1"
+}

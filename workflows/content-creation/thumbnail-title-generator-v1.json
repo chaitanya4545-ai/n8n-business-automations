@@ -1,0 +1,276 @@
+{
+    "name": "Auto Thumbnail & Title Generator",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "generate-thumbnail-title",
+                "responseMode": "responseNode"
+            },
+            "id": "webhook",
+            "name": "Webhook - Content Input",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nreturn {\n  requestId: `REQ-${Date.now()}`,\n  topic: body.topic,\n  niche: body.niche || 'general',\n  platform: body.platform || 'youtube',\n  style: body.style || 'bold',\n  targetAudience: body.targetAudience || 'general',\n  timestamp: new Date().toISOString()\n};"
+            },
+            "id": "extract-data",
+            "name": "Extract Request Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                460,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "You are a viral content expert. Generate 10 YouTube video titles that:\\n- Are attention-grabbing and click-worthy\\n- Use power words and emotional triggers\\n- Are 60-70 characters (optimal for YouTube)\\n- Include numbers or questions when relevant\\n- Are SEO-optimized\\n- Match the niche and audience\\n\\nReturn as JSON: [{\\\"title\\\": \\\"\\\", \\\"hook\\\": \\\"\\\", \\\"viralScore\\\": 1-10}]"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Topic: {{ $json.topic }}\\nNiche: {{ $json.niche }}\\nPlatform: {{ $json.platform }}\\nTarget Audience: {{ $json.targetAudience }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.9,
+                    "maxTokens": 1000
+                }
+            },
+            "id": "generate-titles",
+            "name": "Generate 10 Titles",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "model": "gpt-4",
+                "messages": {
+                    "values": [
+                        {
+                            "role": "system",
+                            "content": "Generate 5 thumbnail text concepts. Each should:\\n- Be 2-4 words maximum\\n- Use ALL CAPS for impact\\n- Create curiosity or urgency\\n- Be readable at small sizes\\n- Match the video topic\\n\\nReturn as JSON: [{\\\"text\\\": \\\"\\\", \\\"style\\\": \\\"bold/outlined/shadow\\\", \\\"color\\\": \\\"hex\\\", \\\"placement\\\": \\\"top/center/bottom\\\"}]"
+                        },
+                        {
+                            "role": "user",
+                            "content": "=Topic: {{ $('Extract Request Data').item.json.topic }}\\nStyle: {{ $('Extract Request Data').item.json.style }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "temperature": 0.8,
+                    "maxTokens": 600
+                }
+            },
+            "id": "generate-thumbnail-text",
+            "name": "Generate Thumbnail Text",
+            "type": "@n8n/n8n-nodes-langchain.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                500
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "prompt": "=YouTube thumbnail for: {{ $('Extract Request Data').item.json.topic }}. Style: {{ $('Extract Request Data').item.json.style }}, eye-catching, professional, high contrast, vibrant colors, 1280x720px",
+                "model": "dall-e-3",
+                "options": {
+                    "size": "1024x1024",
+                    "quality": "hd"
+                }
+            },
+            "id": "generate-thumbnail-image",
+            "name": "Generate Thumbnail Image",
+            "type": "n8n-nodes-base.openAi",
+            "typeVersion": 1,
+            "position": [
+                680,
+                700
+            ],
+            "credentials": {
+                "openAiApi": {
+                    "id": "OPENAI_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const requestData = $('Extract Request Data').item.json;\nconst titles = JSON.parse($('Generate 10 Titles').item.json.choices[0].message.content);\nconst thumbnailTexts = JSON.parse($('Generate Thumbnail Text').item.json.choices[0].message.content);\nconst thumbnailImage = $('Generate Thumbnail Image').item.json;\n\nconst report = `\n🎬 *YOUTUBE CONTENT PACKAGE*\n🆔 Request: ${requestData.requestId}\n📅 Generated: ${new Date().toLocaleString()}\n\n━━━━━━━━━━━━━━━━━━━━\n\n📝 *TOP 10 TITLES*\n\n${titles.map((t, i) => `${i+1}. ${t.title}\\n   🎯 Hook: ${t.hook} | 🔥 Viral Score: ${t.viralScore}/10`).join('\\n\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n🎨 *THUMBNAIL TEXT OPTIONS*\n\n${thumbnailTexts.map((t, i) => `${i+1}. \"${t.text}\"\\n   Style: ${t.style} | Color: ${t.color} | Placement: ${t.placement}`).join('\\n\\n')}\n\n━━━━━━━━━━━━━━━━━━━━\n\n🖼️ *AI-GENERATED THUMBNAIL*\nImage URL: ${thumbnailImage.data[0].url}\n\n💡 *PRO TIPS:*\n• Test multiple titles with A/B testing\n• Add text overlay to thumbnail using Canva/Photoshop\n• Ensure thumbnail is clear at small sizes\n• Use contrasting colors for text\n• Include faces or emotions when relevant\n\n━━━━━━━━━━━━━━━━━━━━\n\n✨ *Ready to upload!*\n`;\n\nreturn {\n  ...requestData,\n  titles: titles,\n  thumbnailTexts: thumbnailTexts,\n  thumbnailImageUrl: thumbnailImage.data[0].url,\n  report: report\n};"
+            },
+            "id": "compile-package",
+            "name": "Compile Content Package",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                900,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "chatId": "YOUR_TELEGRAM_CHAT_ID",
+                "text": "={{ $json.report }}",
+                "additionalFields": {
+                    "parse_mode": "Markdown"
+                }
+            },
+            "id": "send-telegram",
+            "name": "Send to Telegram",
+            "type": "n8n-nodes-base.telegram",
+            "typeVersion": 1,
+            "position": [
+                1120,
+                400
+            ],
+            "credentials": {
+                "telegramApi": {
+                    "id": "TELEGRAM_CREDENTIAL"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={{ { success: true, requestId: $('Extract Request Data').item.json.requestId, titles: $json.titles, thumbnailUrl: $json.thumbnailImageUrl, message: 'Content package generated! Check Telegram.' } }}"
+            },
+            "id": "respond",
+            "name": "Respond to Webhook",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1340,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook - Content Input": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Request Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Request Data": {
+            "main": [
+                [
+                    {
+                        "node": "Generate 10 Titles",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate Thumbnail Text",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Generate Thumbnail Image",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate 10 Titles": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Content Package",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Thumbnail Text": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Content Package",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Generate Thumbnail Image": {
+            "main": [
+                [
+                    {
+                        "node": "Compile Content Package",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Compile Content Package": {
+            "main": [
+                [
+                    {
+                        "node": "Send to Telegram",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Send to Telegram": {
+            "main": [
+                [
+                    {
+                        "node": "Respond to Webhook",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Content"
+        },
+        {
+            "name": "YouTube"
+        },
+        {
+            "name": "AI"
+        }
+    ]
+}
